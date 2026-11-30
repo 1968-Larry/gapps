@@ -6,6 +6,7 @@
 {%block tenant_btn%}{%endblock%}
 
 {%block content%}
+<script src="{{ url_for('static', filename='js/year-wheel.js') }}"></script>
 <div x-data="deadlines()" x-cloak class="grid grid-cols-6 gap-4 mt-2">
 	<div class="col-span-6">
 		<div class="card bg-base-100 border border-base-300">
@@ -53,6 +54,30 @@
 						</div>
 					</div>
 
+					<div class="form-control relative" x-show="areaList().length" x-data="{areaOpen: false}" @click.outside="areaOpen = false" @keydown.escape.window="areaOpen = false">
+						<span class="label-text text-xs mb-1">Control area</span>
+						<button type="button" @click="areaOpen = !areaOpen" class="btn btn-sm btn-outline border-base-300 font-normal min-w-48 justify-between">
+							<span x-text="areaSummary()"></span>
+							<i class="ti" :class="areaOpen ? 'ti-chevron-up' : 'ti-chevron-down'"></i>
+						</button>
+						<div x-show="areaOpen" x-cloak style="position:absolute; top:100%; left:0; margin-top:4px; z-index:1000; width:22rem;" class="bg-base-100 rounded-box p-3 shadow-xl border border-base-300">
+							<div class="flex justify-between mb-2 text-xs">
+								<button type="button" class="underline" @click="excludedAreas = []; save()">Select all</button>
+								<button type="button" class="underline" @click="excludedAreas = areaList(); save()">Clear</button>
+							</div>
+							<div style="max-height:16rem; overflow-y:auto;" class="space-y-1">
+								<template x-for="area in areaList()" :key="area">
+									<label class="flex items-center gap-2 cursor-pointer text-sm">
+										<input type="checkbox" class="checkbox checkbox-xs" :checked="!excludedAreas.includes(area)" @change="toggleArea(area)" />
+										<span class="inline-block rounded-sm shrink-0" style="width:12px; height:12px;" :style="{background: areaColor(area)}"></span>
+										<span x-text="area"></span>
+									</label>
+								</template>
+							</div>
+							<p class="text-xs opacity-60 mt-2">Applies to sub-controls. Risks and exceptions are chosen under Show.</p>
+						</div>
+					</div>
+
 					<label class="form-control">
 						<span class="label-text text-xs mb-1">Status</span>
 						<select class="select select-sm select-bordered" x-model="status" @change="save()">
@@ -65,15 +90,15 @@
 						</select>
 					</label>
 
-					<label class="form-control" x-show="status !== 'no_date'">
+					<label class="form-control" x-show="status !== 'no_date' && view === 'list'">
 						<span class="label-text text-xs mb-1">From</span>
 						<input type="date" class="input input-sm input-bordered" x-model="from" @change="save()" />
 					</label>
-					<label class="form-control" x-show="status !== 'no_date'">
+					<label class="form-control" x-show="status !== 'no_date' && view === 'list'">
 						<span class="label-text text-xs mb-1">To</span>
 						<input type="date" class="input input-sm input-bordered" x-model="to" @change="save()" />
 					</label>
-					<button type="button" class="btn btn-sm btn-ghost" x-show="(from || to) && status !== 'no_date'" @click="from = ''; to = ''; save()">Clear dates</button>
+					<button type="button" class="btn btn-sm btn-ghost" x-show="(from || to) && status !== 'no_date' && view === 'list'" @click="from = ''; to = ''; save()">Clear dates</button>
 
 					<div class="form-control">
 						<span class="label-text text-xs mb-1">Show</span>
@@ -92,6 +117,13 @@
 					</div>
 
 					<div class="form-control ml-auto">
+						<span class="label-text text-xs mb-1">View</span>
+						<div class="join">
+							<button type="button" class="btn btn-sm join-item" :class="{'btn-active': view === 'list'}" @click="view = 'list'; save()"><i class="ti ti-list"></i>List</button>
+							<button type="button" class="btn btn-sm join-item" :class="{'btn-active': view === 'wheel'}" @click="view = 'wheel'; save()"><i class="ti ti-chart-donut"></i>Year wheel</button>
+						</div>
+					</div>
+					<div class="form-control" x-show="view === 'list'">
 						<span class="label-text text-xs mb-1">Group by</span>
 						<div class="join">
 							<button type="button" class="btn btn-sm join-item" :class="{'btn-active': groupBy === 'month'}" @click="groupBy = 'month'; save()">Month</button>
@@ -110,12 +142,46 @@
 
 				<div class="mx-auto text-center mt-5" x-show="loading"><span class="loading loading-dots loading-lg"></span></div>
 
-				<div x-show="!loading && !filtered().length" class="text-center py-12 opacity-70">
+				<!-- year wheel -->
+				<div x-show="!loading && view === 'wheel'" class="mt-4">
+					<div class="flex flex-row flex-wrap gap-4 items-center justify-center">
+						<div class="join">
+							<button type="button" class="btn btn-sm join-item" @click="wheelYear = year() - 1"><i class="ti ti-chevron-left"></i></button>
+							<span class="btn btn-sm join-item no-animation pointer-events-none" x-text="year()"></span>
+							<button type="button" class="btn btn-sm join-item" @click="wheelYear = year() + 1"><i class="ti ti-chevron-right"></i></button>
+						</div>
+						<button type="button" class="btn btn-sm btn-ghost" x-show="wheelYear && wheelYear !== thisYear()" @click="wheelYear = null">This year</button>
+						<div class="join">
+							<button type="button" class="btn btn-sm join-item" :class="{'btn-active': colorBy === 'area'}" @click="colorBy = 'area'; save()">Colour by area</button>
+							<button type="button" class="btn btn-sm join-item" :class="{'btn-active': colorBy === 'status'}" @click="colorBy = 'status'; save()">Colour by status</button>
+						</div>
+					</div>
+					<p class="text-xs opacity-60 text-center mt-2">Quarter, month, control area and item from the centre out. Click to zoom in, the centre to zoom out, an item to open it. Status and the other filters apply, the date range does not.</p>
+					<div class="text-sm text-center h-6 mt-1 truncate" x-text="hoverText"></div>
+					<div x-ref="wheel" x-effect="view === 'wheel' && !loading && renderWheel()"></div>
+					<p class="text-center opacity-70 text-sm mt-2" x-show="!wheelRows().length" x-text="'Nothing with a date in ' + year() + ' matches the filters.'"></p>
+					<!-- legend -->
+					<div class="flex flex-row flex-wrap gap-x-4 gap-y-1 justify-center mt-3 text-xs">
+						<template x-for="area in (colorBy === 'area' ? wheelAreas() : [])" :key="area">
+							<span class="flex items-center gap-1"><span class="inline-block rounded-sm" style="width:12px; height:12px;" :style="{background: areaColor(area)}"></span><span x-text="area"></span></span>
+						</template>
+						<template x-if="colorBy === 'status'">
+							<span class="flex flex-row gap-4">
+								<span class="flex items-center gap-1"><span class="inline-block rounded-sm" style="width:12px; height:12px;" :style="{background: statusColors.overdue}"></span>Overdue</span>
+								<span class="flex items-center gap-1"><span class="inline-block rounded-sm" style="width:12px; height:12px;" :style="{background: statusColors.upcoming}"></span>Upcoming</span>
+								<span class="flex items-center gap-1"><span class="inline-block rounded-sm" style="width:12px; height:12px;" :style="{background: statusColors.done}"></span>Complete</span>
+							</span>
+						</template>
+						<span class="flex items-center gap-1"><span class="inline-block" style="width:16px; border-top:2px dashed #dc2626;"></span>Today</span>
+					</div>
+				</div>
+
+				<div x-show="!loading && view === 'list' && !filtered().length" class="text-center py-12 opacity-70">
 					<i class="ti ti-calendar-off text-4xl"></i>
 					<p class="mt-2" x-text="emptyText()"></p>
 				</div>
 
-				<div class="overflow-x-auto mt-4" x-show="!loading && filtered().length">
+				<div class="overflow-x-auto mt-4" x-show="!loading && view === 'list' && filtered().length">
 					<table class="table table-sm">
 						<thead>
 							<tr>
@@ -198,6 +264,11 @@
 			showExceptions: true,
 			includeOrg: true,
 			includeAccepted: false,
+			excludedAreas: [],
+			view: "list",
+			colorBy: "area",
+			wheelYear: null,
+			hoverText: "",
 			hasRiskModule: false,
 			tenant: "",
 			months: ["January", "February", "March", "April", "May", "June", "July",
@@ -217,7 +288,7 @@
 				try {
 					const s = JSON.parse(localStorage.getItem(this.storageKey()) || "{}")
 					for (const k of ["owner", "excluded", "status", "from", "to", "groupBy", "showSubcontrols",
-						"showRisks", "showExceptions", "includeOrg", "includeAccepted"]) {
+						"showRisks", "showExceptions", "includeOrg", "includeAccepted", "excludedAreas", "view", "colorBy"]) {
 						if (s[k] !== undefined) this[k] = s[k]
 					}
 				} catch (e) { /* storage is optional */ }
@@ -229,7 +300,8 @@
 						from: this.from, to: this.to, groupBy: this.groupBy,
 						showSubcontrols: this.showSubcontrols, showRisks: this.showRisks,
 						showExceptions: this.showExceptions, includeOrg: this.includeOrg,
-						includeAccepted: this.includeAccepted
+						includeAccepted: this.includeAccepted, excludedAreas: this.excludedAreas,
+						view: this.view, colorBy: this.colorBy
 					}))
 				} catch (e) { /* storage is optional */ }
 			},
@@ -281,7 +353,7 @@
 			visibleRows() {
 				return this.rows.filter(r => {
 					if (r.project_id ? this.excluded.includes(r.project_id) : !this.includeOrg) return false
-					if (r.kind === "subcontrol") return this.showSubcontrols
+					if (r.kind === "subcontrol") return this.showSubcontrols && !this.excludedAreas.includes(r.area)
 					if (r.kind === "exception") return this.showExceptions
 					if (!this.hasRiskModule || !this.showRisks) return false
 					return !r.accepted || this.includeAccepted
@@ -290,13 +362,13 @@
 			count(status) {
 				return this.visibleRows().filter(r => r.status === status).length
 			},
-			filtered() {
+			filtered(useDates = true) {
 				let rows = this.visibleRows()
 				const s = this.status
 				if (s === "open") rows = rows.filter(r => r.status === "overdue" || r.status === "upcoming")
 				else if (s === "dated") rows = rows.filter(r => r.planned_end)
 				else rows = rows.filter(r => r.status === s)
-				if (s !== "no_date") {
+				if (s !== "no_date" && useDates) {
 					if (this.from) rows = rows.filter(r => r.planned_end && r.planned_end >= this.from)
 					if (this.to) rows = rows.filter(r => r.planned_end && r.planned_end <= this.to)
 				}
@@ -369,6 +441,74 @@
 				}
 				return out
 			},
+			// -- control areas (sub-controls; the server sends the area per row)
+			areaList() {
+				return [...new Set(this.rows.filter(r => r.kind === "subcontrol" && r.area).map(r => r.area))]
+					.sort((a, b) => a.localeCompare(b, undefined, {numeric: true}))
+			},
+			areaSummary() {
+				const all = this.areaList().length
+				const n = all - this.excludedAreas.filter(a => this.areaList().includes(a)).length
+				if (n === all) return "All areas (" + all + ")"
+				if (n === 0) return "No areas"
+				return n + " of " + all + " areas"
+			},
+			toggleArea(area) {
+				this.excludedAreas = this.excludedAreas.includes(area) ? this.excludedAreas.filter(x => x !== area) : [...this.excludedAreas, area]
+				this.save()
+			},
+			areaPalette: ["#4e79a7", "#59a14f", "#f28e2b", "#76b7b2", "#edc948", "#9c755f", "#ff9da7",
+				"#a0cbe8", "#8cd17d", "#ffbe7d", "#86bcb6", "#d4a6c8", "#bab0ac", "#f1ce63"],
+			statusColors: {overdue: "#ef4444", upcoming: "#f59e0b", done: "#22c55e", no_date: "#9ca3af"},
+			rowArea(row) {
+				if (row.kind === "subcontrol") return row.area || "Other"
+				return row.kind === "exception" ? "Exceptions" : "Risks"
+			},
+			// same colour for an area whatever the filters (index in the full area list)
+			areaColor(area) {
+				if (area === "Risks") return "#e15759"
+				if (area === "Exceptions") return "#b07aa1"
+				const i = this.areaList().indexOf(area)
+				return this.areaPalette[(i < 0 ? 0 : i) % this.areaPalette.length]
+			},
+
+			// -- year wheel
+			thisYear() {
+				return parseInt((this.today || new Date().toISOString()).slice(0, 4))
+			},
+			year() {
+				return this.wheelYear || this.thisYear()
+			},
+			wheelRows() {
+				const y = String(this.year())
+				return this.filtered(false).filter(r => r.planned_end && r.planned_end.startsWith(y))
+			},
+			wheelAreas() {
+				return [...new Set(this.wheelRows().map(r => this.rowArea(r)))]
+					.sort((a, b) => (["Risks", "Exceptions"].indexOf(a) - ["Risks", "Exceptions"].indexOf(b)) || a.localeCompare(b, undefined, {numeric: true}))
+			},
+			renderWheel() {
+				const rows = this.wheelRows()
+				const colorBy = this.colorBy
+				YearWheel.render(this.$refs.wheel, {
+					year: this.year(),
+					today: this.today,
+					rows: rows,
+					areaOf: row => this.rowArea(row),
+					areaColor: area => this.areaColor(area),
+					itemColor: row => colorBy === "status"
+						? this.statusColors[row.status] || this.statusColors.no_date
+						: YearWheel.tint(this.areaColor(this.rowArea(row)), 0.35),
+					itemLabel: row => row.kind === "subcontrol" ? (row.ref_code || row.name) : row.name,
+					itemInfo: row => [
+						row.kind === "subcontrol" ? "[" + row.ref_code + "] " + row.name : this.kindLabel(row) + ": " + row.name,
+						row.project, row.owner || "Missing owner", row.planned_end, this.statusLabel(row),
+					].join(" · "),
+					onOpen: row => { window.location = this.link(row) },
+					onHover: text => { this.hoverText = text },
+				})
+			},
+
 			link(row) {
 				if (row.kind === "subcontrol") {
 					const q = new URLSearchParams({tab: "controls", "control-id": row.project_control_id, "subcontrol-id": row.id})

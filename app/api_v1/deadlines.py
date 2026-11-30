@@ -19,8 +19,14 @@ implemented AND has evidence):
     upcoming  not complete and planned end today or later
     no_date   no planned end set
 Risk and exception rows are overdue (date passed, exception expired) or
-upcoming. Status, type and date filtering is done in the browser.
+upcoming. Status, type, area and date filtering is done in the browser.
+
+Control area of a sub-control row (for the area filter and the year wheel):
+the control's category when the framework has one (CIS, CMMC, HIPAA, ...),
+else the control family of NIST style reference codes ("AC-2" -> "AC"),
+else the control itself ("[C.4] Context of the organization").
 """
+import re
 from datetime import datetime
 
 from flask import jsonify, request
@@ -30,6 +36,19 @@ from . import api
 from app import models, db
 from app.utils.authorizer import Authorizer
 from app.utils.decorators import login_required
+
+_FAMILY = re.compile(r"^([A-Za-z]{2,3})-\d")
+
+
+def control_area(category, control_ref, control_name):
+    if category and category.strip():
+        return category.strip()
+    match = _FAMILY.match(control_ref or "")
+    if match:
+        return match.group(1).upper()
+    if control_ref:
+        return "[%s] %s" % (control_ref, (control_name or "").rstrip("."))
+    return control_name or "Other"
 
 
 @api.route("/tenants/<string:tid>/deadlines", methods=["GET"])
@@ -71,6 +90,7 @@ def get_deadlines_for_tenant(tid):
                 SC.ref_code,
                 C.name,
                 C.ref_code,
+                C.category,
             )
             .join(SC, SC.id == PSC.subcontrol_id)
             .join(PC, PC.id == PSC.project_control_id)
@@ -101,7 +121,7 @@ def get_deadlines_for_tenant(tid):
 
         today = datetime.utcnow().date()
         for (sid, pid, pcid, oid, implemented, planned_end, name, ref_code,
-             control_name, control_ref) in records:
+             control_name, control_ref, category) in records:
             complete = (implemented or 0) == 100 and sid in with_evidence
             if complete:
                 status = "done"
@@ -122,6 +142,7 @@ def get_deadlines_for_tenant(tid):
                     "ref_code": ref_code,
                     "control": control_name,
                     "control_ref_code": control_ref,
+                    "area": control_area(category, control_ref, control_name),
                     "owner_id": oid,
                     "owner": owners.get(oid),
                     "implemented": implemented or 0,
