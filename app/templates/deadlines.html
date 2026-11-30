@@ -74,7 +74,7 @@
 									</label>
 								</template>
 							</div>
-							<p class="text-xs opacity-60 mt-2">Applies to sub-controls. Risks and exceptions are chosen under Show.</p>
+							<p class="text-xs opacity-60 mt-2">Risks and exceptions follow the controls they are linked to; the ones without a link are under "<span x-text="noArea"></span>".</p>
 						</div>
 					</div>
 
@@ -353,7 +353,8 @@
 			visibleRows() {
 				return this.rows.filter(r => {
 					if (r.project_id ? this.excluded.includes(r.project_id) : !this.includeOrg) return false
-					if (r.kind === "subcontrol") return this.showSubcontrols && !this.excludedAreas.includes(r.area)
+					if (this.excludedAreas.length && this.rowAreas(r).every(a => this.excludedAreas.includes(a))) return false
+					if (r.kind === "subcontrol") return this.showSubcontrols
 					if (r.kind === "exception") return this.showExceptions
 					if (!this.hasRiskModule || !this.showRisks) return false
 					return !r.accepted || this.includeAccepted
@@ -441,10 +442,17 @@
 				}
 				return out
 			},
-			// -- control areas (sub-controls; the server sends the area per row)
+			// -- control areas: a sub-control has one (row.area), a risk or exception those of the
+			// sub-controls it is linked to (row.areas); a row is shown when any of its areas is selected
+			noArea: "Not linked to a control",
+			rowAreas(row) {
+				if (row.kind === "subcontrol") return [row.area || "Other"]
+				return row.areas && row.areas.length ? row.areas : [this.noArea]
+			},
 			areaList() {
-				return [...new Set(this.rows.filter(r => r.kind === "subcontrol" && r.area).map(r => r.area))]
-					.sort((a, b) => a.localeCompare(b, undefined, {numeric: true}))
+				const all = new Set(this.rows.flatMap(r => this.rowAreas(r)))
+				return [...all].sort((a, b) => (a === this.noArea) - (b === this.noArea) ||
+					a.localeCompare(b, undefined, {numeric: true}))
 			},
 			areaSummary() {
 				const all = this.areaList().length
@@ -468,6 +476,7 @@
 			areaColor(area) {
 				if (area === "Risks") return "#e15759"
 				if (area === "Exceptions") return "#b07aa1"
+				if (area === this.noArea) return "#9ca3af"
 				const i = this.areaList().indexOf(area)
 				return this.areaPalette[(i < 0 ? 0 : i) % this.areaPalette.length]
 			},

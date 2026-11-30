@@ -25,6 +25,8 @@ Control area of a sub-control row (for the area filter and the year wheel):
 the control's category when the framework has one (CIS, CMMC, HIPAA, ...),
 else the control family of NIST style reference codes ("AC-2" -> "AC"),
 else the control itself ("[C.4] Context of the organization").
+Risk and exception rows carry "areas": the areas of the sub-controls they are
+linked to (in projects the user can open), empty when not linked.
 """
 import re
 from datetime import datetime
@@ -49,6 +51,28 @@ def control_area(category, control_ref, control_name):
     if control_ref:
         return "[%s] %s" % (control_ref, (control_name or "").rstrip("."))
     return control_name or "Other"
+
+
+def linked_areas(association, owner_column, ids, accessible):
+    """{risk or exception id: sorted areas of its linked sub-controls}"""
+    if not ids:
+        return {}
+    PSC, PC, C = models.ProjectSubControl, models.ProjectControl, models.Control
+    result = {}
+    ids = list(ids)
+    for i in range(0, len(ids), 500):
+        rows = (
+            db.session.query(owner_column, PSC.project_id, C.category, C.ref_code, C.name)
+            .join(PSC, PSC.id == association.control_id)
+            .join(PC, PC.id == PSC.project_control_id)
+            .join(C, C.id == PC.control_id)
+            .filter(owner_column.in_(ids[i : i + 500]))
+            .all()
+        )
+        for item_id, project_id, category, ref, name in rows:
+            if project_id in accessible:
+                result.setdefault(item_id, set()).add(control_area(category, ref, name))
+    return {k: sorted(v) for k, v in result.items()}
 
 
 @api.route("/tenants/<string:tid>/deadlines", methods=["GET"])
@@ -176,9 +200,12 @@ def get_deadlines_for_tenant(tid):
         )
         if owner_filter:
             query = query.filter(R.assignee == owner_filter)
-        for risk in query.all():
-            if not in_scope(risk.project_id):
-                continue
+        risks = [r for r in query.all() if in_scope(r.project_id)]
+        risk_areas = linked_areas(
+            models.RiskAssociation, models.RiskAssociation.risk_id,
+            {r.id for r in risks}, accessible,
+        )
+        for risk in risks:
             accepted = risk.status == "accepted"
             dates = [("risk_review", risk.review_date)]
             if not accepted:
@@ -194,6 +221,7 @@ def get_deadlines_for_tenant(tid):
                         "project": project_name(risk.project_id),
                         "name": risk.title,
                         "level": risk.risk,
+                        "areas": risk_areas.get(risk.id, []),
                         "risk_status": risk.status,
                         "accepted": accepted,
                         "owner_id": risk.assignee,
@@ -206,13 +234,16 @@ def get_deadlines_for_tenant(tid):
     # -- exceptions: approved ones with an expiry date that the user may read
     from .exceptions import _visible_tenant_exceptions
 
-    for exc in _visible_tenant_exceptions(tenant):
-        if exc.status != "approved" or not exc.expiry_date:
-            continue
-        if not in_scope(exc.project_id):
-            continue
-        if owner_filter and exc.assignee != owner_filter:
-            continue
+    exceptions = [
+        exc for exc in _visible_tenant_exceptions(tenant)
+        if exc.status == "approved" and exc.expiry_date and in_scope(exc.project_id)
+        and not (owner_filter and exc.assignee != owner_filter)
+    ]
+    exception_areas = linked_areas(
+        models.ExceptionAssociation, models.ExceptionAssociation.exception_id,
+        {e.id for e in exceptions}, accessible,
+    )
+    for exc in exceptions:
         state = exc.state(today)
         rows.append(
             {
@@ -222,6 +253,7 @@ def get_deadlines_for_tenant(tid):
                 "project": project_name(exc.project_id),
                 "name": exc.title,
                 "level": exc.risk,
+                "areas": exception_areas.get(exc.id, []),
                 "exc_state": state,
                 "owner_id": exc.assignee,
                 "owner": person(exc.assignee),

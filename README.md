@@ -90,7 +90,8 @@ Gapps is a security compliance platform that makes it easy to track your progres
   month or per project, with sub-controls under their control and risks / exceptions in their own
   block; a row opens the item (`?risk-id=` / `?exception-id=` links). Filter on control area
   too: the control's category, else the family of NIST style codes (`AC-2` -> `AC`), else the
-  control itself (`[C.4] Context of the organization`)
+  control itself (`[C.4] Context of the organization`). Risks and exceptions follow the
+  sub-controls they are linked to; unlinked ones are under "Not linked to a control"
 - Year wheel on the Deadlines page (View: Year wheel): the same rows as a zoomable sunburst,
   quarter -> month -> control area -> item from the centre out, coloured by area or by status,
   with a line at today. Click to zoom in, the centre to zoom out, an item to open it. Plain SVG
