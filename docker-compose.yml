@@ -28,7 +28,9 @@ services:
       - "8000:5000"
     restart: unless-stopped
     environment:
-      - SQLALCHEMY_DATABASE_URI=postgresql://${POSTGRES_USER:-db1}:${POSTGRES_PASSWORD:-db1}@${POSTGRES_HOST:-postgres}/${POSTGRES_DB:-db1}
+      # The app connects as POSTGRES_APP_USER when set (recommended: a role without
+      # superuser rights, created by the postgres container), else as POSTGRES_USER.
+      - SQLALCHEMY_DATABASE_URI=postgresql://${POSTGRES_APP_USER:-${POSTGRES_USER:-db1}}:${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD:-db1}}@${POSTGRES_HOST:-postgres}/${POSTGRES_DB:-db1}
       - RESET_DB=${RESET_DB:-no}
       - VERSION=${VERSION:-1.0.0}
       - POSTGRES_USER=${POSTGRES_USER:-db1}
@@ -41,12 +43,35 @@ services:
 
   postgres:
     container_name: postgres
-    image: postgres
+    # Official postgres image plus pgaudit and the logging setup in docker/postgres.
+    # PG_MAJOR must match the existing data directory (see docker/postgres/Dockerfile).
+    image: gapps-postgres:${PG_MAJOR:-18}
+    build:
+      context: docker/postgres
+      args:
+        PG_MAJOR: ${PG_MAJOR:-18}
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+        http_proxy: ${HTTP_PROXY:-}
+        https_proxy: ${HTTPS_PROXY:-}
+        no_proxy: ${NO_PROXY:-}
+    # init process: adopts the setup/log retention helper started by the entrypoint
+    init: true
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-db1}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-db1}
       POSTGRES_DB: ${POSTGRES_DB:-db1}
       PGDATA: /data/postgres
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-}
+      PGAUDIT_ENABLED: ${PGAUDIT_ENABLED:-true}
+      PGAUDIT_LOG: ${PGAUDIT_LOG:-ddl,role,misc_set}
+      PGAUDIT_LOG_APP: ${PGAUDIT_LOG_APP:-ddl,role}
+      PGAUDIT_LOG_ADMIN: ${PGAUDIT_LOG_ADMIN:-ddl,role,write,read,function,misc_set}
+      PG_LOG_DESTINATION: ${PG_LOG_DESTINATION:-jsonlog}
+      PG_LOG_RETENTION_DAYS: ${PG_LOG_RETENTION_DAYS:-365}
+      PG_LOG_CONNECTIONS: ${PG_LOG_CONNECTIONS:-on}
     #volumes:
     #   - postgres:/data/postgres
     ports:

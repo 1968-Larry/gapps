@@ -12,6 +12,7 @@
 #     db.sql.gz          pg_dump of the database (consistent while the app runs)
 #     files.tar.gz       evidence + generated reports
 #     audit.tar.gz       JSON audit log
+#     dblog.tar.gz       Postgres/pgaudit log (when the postgres container writes files)
 #     config.tar.gz      .env and docker-compose.override.yml   (contains secrets!)
 #     SHA256SUMS         checksums, verified again by restore.sh
 #
@@ -98,6 +99,15 @@ if docker exec "$APP_CONTAINER" test -d /var/log/app; then
     gzip -t "$DEST/audit.tar.gz"
 else
     echo "  (no /var/log/app in the container, skipped)"
+fi
+
+# 3b. database audit log (pgaudit), written by the postgres container ----------
+echo "  database log ..."
+if docker exec "$DB_CONTAINER" sh -c 'ls /var/log/postgresql/postgresql-* >/dev/null 2>&1'; then
+    docker exec "$DB_CONTAINER" tar -C /var/log -cf - postgresql | gzip > "$DEST/dblog.tar.gz"
+    gzip -t "$DEST/dblog.tar.gz"
+else
+    echo "  (no log files in /var/log/postgresql, skipped)"
 fi
 
 # 4. configuration (secrets) -------------------------------------------------

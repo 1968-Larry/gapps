@@ -50,8 +50,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image
-        run: docker compose build app
+      - name: Build images
+        run: docker compose build app postgres
 
       # gapps refuses to start with the default SECRET_KEY
       - name: Test settings
@@ -63,6 +63,11 @@ jobs:
                 - SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
                 - LOGIN_MAX_FAILED=5
           EOF
+          # recommended database setup: the app has its own role without superuser rights
+          {
+            echo "POSTGRES_APP_USER=gapps_app"
+            echo "POSTGRES_APP_PASSWORD=$(python3 -c "import secrets; print(secrets.token_hex(16))")"
+          } > .env
 
       - name: Start gapps and Postgres
         id: up
@@ -76,6 +81,36 @@ jobs:
           done
           docker compose logs app
           exit 1
+
+      - name: Database audit log (pgaudit, app role, log files)
+        run: |
+          set -eu
+          q() { docker compose exec -T postgres psql -X -tA -U db1 -d db1 -c "$1"; }
+          test "$(q "SELECT extname FROM pg_extension WHERE extname = 'pgaudit'")" = pgaudit
+          test "$(q "SELECT rolsuper FROM pg_roles WHERE rolname = 'gapps_app'")" = f
+          test "$(q "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'db1'")" = gapps_app
+          echo "tables still owned by db1: $(q "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'db1'")"
+          test "$(q "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'db1'")" = 0
+          docker compose exec -T app python3 -c "
+          from app import create_app, db
+          app = create_app()
+          with app.app_context():
+              who = db.session.execute(db.text('SELECT current_user')).scalar()
+              print('app connects as', who); assert who == 'gapps_app'
+          "
+          # admin work is audited with reads, and the setup is idempotent
+          q "SELECT count(*) FROM users" >/dev/null
+          docker compose exec -T postgres gapps-db-setup.sh
+          sleep 2
+          docker compose exec -T postgres sh -c 'ls -l /var/log/postgresql'
+          logs() { docker compose exec -T postgres sh -c 'cat /var/log/postgresql/postgresql-*.json'; }
+          logs | grep -q 'AUDIT: SESSION,[0-9]*,[0-9]*,READ,SELECT,TABLE,public.users'
+          logs | grep -q 'connection authorized: user=gapps_app'
+          logs | python3 -c "import sys, json; [json.loads(l) for l in sys.stdin if l.strip()]; print('log is valid JSON lines')"
+          # the app password must never be written to the log
+          pw=$(grep '^POSTGRES_APP_PASSWORD=' .env | cut -d= -f2)
+          if logs | grep -q "$pw"; then echo "app password found in the database log"; exit 1; fi
+          logs | grep -o '"message":"AUDIT: [^"]*' | head -20
 
       - name: Demo data
         run: docker compose exec -T app python3 tools/seed_demo.py --projects 2 --frameworks soc2,iso_27001_2022
@@ -137,6 +172,12 @@ jobs:
       - name: App log
         if: failure()
         run: docker compose logs app | tail -200
+
+      - name: Postgres log
+        if: failure()
+        run: |
+          docker compose logs postgres | tail -100
+          docker compose exec -T postgres sh -c 'tail -n 100 /var/log/postgresql/postgresql-*.json' || true
 
       - name: Audit Python packages (as installed in the image)
         if: always()
