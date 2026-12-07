@@ -33,6 +33,8 @@ Gapps is a security compliance platform that makes it easy to track your progres
 - JSON audit log in daily files with retention, bulk collapsing and whitelisted values only
 - Important audit events, including logins and logouts, are shown on the Logs page
 - Idle and absolute session timeouts with a "stay logged in" warning
+- Database audit log with pgaudit: schema and privilege changes, direct admin work in the database,
+  logins and failed logins, in daily JSON files; optional app role without superuser rights
 
 **Risk management**
 - 4x4 assessment: likelihood x impact calculates the risk level (very low, low, high, very high)
@@ -129,7 +131,7 @@ Gapps is a security compliance platform that makes it easy to track your progres
   copies updated browser libraries into the PR
 - Docker: proxy and internal pip mirror settings for builds, `.env.example` and `docker-compose.override.yml.example`
 - Schema updater that runs at start, plus idempotent SQL change scripts in `db/`
-- Backup and restore scripts for database, evidence, reports, audit log and configuration
+- Backup and restore scripts for database, evidence, reports, audit logs and configuration
   (`tools/backup.sh`, `tools/restore.sh`)
 - Demo tenant with 10 projects and example data (`tools/seed_demo.py`)
 
@@ -228,7 +230,7 @@ The general documentation of the original project is at
 
 ##### If you get a database connection error trying to start Gapps, you need to update (or remove) your env variables
 ```
-[INFO] Checking if we can connect to the database server: postgresql://db1:db1@localhost/db1
+[INFO] Checking if we can connect to the database server: postgresql://db1:***@localhost/db1
 [ERROR] could not connect to server: Connection refused
         Is the server running on host "localhost" (127.0.0.1) and accepting
         TCP/IP connections on port 5432?
@@ -443,6 +445,60 @@ tools/restore.sh --latest             # restore the newest backup, asks for conf
 ```
 Set `BACKUP_PASSPHRASE` to encrypt the configuration (it contains secrets) and `BACKUP_KEEP_DAYS` to control rotation.
 See the header of each script for all options. More in `db/README.md`.
+
+##### Database audit log (pgaudit)
+The `postgres` service is built from `docker/postgres`: the official image plus
+[pgaudit](https://github.com/pgaudit/pgaudit) and a logging setup controlled from `.env`. Together with
+the JSON audit log of the app it covers changes made through gapps *and* changes made around it.
+
+| What | Where it is logged |
+|---|---|
+| Logins, failed logins, changes made in gapps | gapps JSON audit log (`AUDIT_LOG_PATH`) |
+| Database connections, failed database logins, disconnections with session length | database log |
+| Schema changes (`CREATE`, `ALTER`, `DROP` ...) and roles/privileges (`GRANT`, `CREATE ROLE` ...) | database log (pgaudit `ddl`, `role`) |
+| Everything people and scripts do directly as `POSTGRES_USER`, reads included | database log (`PGAUDIT_LOG_ADMIN`, needs `POSTGRES_APP_USER`) |
+| Changes to audit settings in a session (`SET pgaudit.log ...`) | database log (pgaudit `misc_set`) |
+
+The database log is written to `/var/log/postgresql` in the postgres container, one file per UTC day
+(`postgresql-YYYY-MM-DD.json`, one JSON object per line), and files older than `PG_LOG_RETENTION_DAYS`
+(365) are deleted. Mount a volume there (see `docker-compose.override.yml.example`), forward the files to
+your SIEM/log server, and they are included in `tools/backup.sh`. Timestamps are UTC, like the app log.
+`PG_LOG_DESTINATION=stderr` sends the log to `docker logs` instead, for a Docker logging driver.
+
+**App role (recommended).** By default the app connects as `POSTGRES_USER`, the superuser created with
+the database. Set `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` and the postgres container creates that
+role without superuser rights at start, makes it owner of the database and the gapps tables, and gives the
+two roles their own audit classes:
+
+- the app role logs only `ddl,role` (`PGAUDIT_LOG_APP`). The app has its own audit log, and pgaudit
+  `write` would put every statement the app sends into the database log, with all values and password hashes
+- `POSTGRES_USER` becomes the admin role for people and `tools/backup.sh`, and everything it does is
+  logged, reads included (`PGAUDIT_LOG_ADMIN`)
+
+Switching an existing install: take a backup, add the two settings to `.env`, then
+`docker compose build postgres && docker compose up -d`. `docker exec postgres gapps-db-setup.sh` repeats
+the setup by hand; `tools/restore.sh` runs it after a database restore. Passwords are set with statement
+logging switched off for that session, so they never end up in the log.
+
+**Version.** `PG_MAJOR` (default 18) must match the existing data directory:
+`docker compose exec postgres cat /data/postgres/PG_VERSION`. The container refuses to start on a
+mismatch. A major upgrade is a dump and restore. Minor updates: `docker compose build --pull postgres`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `PG_MAJOR` | `18` | Postgres major version of the image, must match the data directory |
+| `POSTGRES_APP_USER` / `POSTGRES_APP_PASSWORD` | empty | Separate app role without superuser rights (recommended) |
+| `PGAUDIT_ENABLED` | `true` | Load pgaudit |
+| `PGAUDIT_LOG` | `ddl,role,misc_set` | Classes for roles without their own setting (the app, when there is no app role) |
+| `PGAUDIT_LOG_APP` | `ddl,role` | Classes for `POSTGRES_APP_USER` |
+| `PGAUDIT_LOG_ADMIN` | `ddl,role,write,read,function,misc_set` | Classes for `POSTGRES_USER` when the app has its own role |
+| `PG_LOG_DESTINATION` | `jsonlog` | `jsonlog`, `csvlog` or `stderr` (docker logs) |
+| `PG_LOG_RETENTION_DAYS` | `365` | Delete database log files older than this, `0` = keep all |
+| `PG_LOG_CONNECTIONS` | `on` | Log connections, failed logins and disconnections |
+
+Limits worth knowing: a superuser can still turn logging off (a `SET` is logged; `ALTER SYSTEM` only
+with the `misc` class, edits of config files not at all), so keep superuser access to a few people and send the log off the server
+as it is written. The host clock must be synchronised (NTP) for the timestamps to be trustworthy.
 
 ##### Demo tenant with example data
 Creates a tenant called `demo` with fake users (`@demo.example.com`, one of them CISO and two security managers), 10 projects, subcontrol status, evidence, risks linked to the controls they concern, and exceptions in every state (active, renewed, expiring, expired, awaiting approval, rejected and reworked, draft, closed) with a back-dated history, comments and organisation level exceptions across projects, and planned end dates on sub-controls (some overdue) for the Deadlines page. The curated content is in `tools/demo_data.py`:

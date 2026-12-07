@@ -18,16 +18,18 @@ services:
   postgres:
     volumes:
       - postgres_data:/data/postgres             # PGDATA is /data/postgres
+      - postgres_logs:/var/log/postgresql        # Postgres + pgaudit log (JSON)
 
 volumes:
   postgres_data:
+  postgres_logs:
   audit_logs:
   evidence_files:
   report_files:
 
 # --- Option B: plain folders on the host (set DATA_DIR in .env) -------------
-# mkdir -p $DATA_DIR/{postgres,audit,evidence,reports}
-# chown 999:999 $DATA_DIR/postgres      # postgres user inside the container
+# mkdir -p $DATA_DIR/{postgres,pglog,audit,evidence,reports}
+# chown 999:999 $DATA_DIR/postgres $DATA_DIR/pglog   # postgres user inside the container
 #
 # services:
 #   app:
@@ -40,3 +42,4 @@ volumes:
 #   postgres:
 #     volumes:
 #       - ${DATA_DIR:-./data}/postgres:/data/postgres
+#       - ${DATA_DIR:-./data}/pglog:/var/log/postgresql

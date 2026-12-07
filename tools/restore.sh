@@ -2,7 +2,7 @@
 #
 # Restore from a backup made by tools/backup.sh. Run it on the docker HOST.
 #
-#   tools/restore.sh backups/gapps-2026-10-15_021500            # database + files + audit log
+#   tools/restore.sh backups/gapps-2026-10-15_021500            # database + files + audit logs
 #   tools/restore.sh backups/gapps-2026-10-15_021500 --db       # only the database
 #   tools/restore.sh backups/gapps-2026-10-15_021500 --files    # only evidence and reports
 #   tools/restore.sh backups/gapps-2026-10-15_021500 --config   # everything, plus .env / override file
@@ -111,6 +111,11 @@ if [ "$DO_AUDIT" = "1" ] && [ -f "$SRC/audit.tar.gz" ]; then
     echo "Restoring audit log ..."
     gzip -dc "$SRC/audit.tar.gz" | docker exec -i "$APP_CONTAINER" tar -C /var/log -xf -
 fi
+if [ "$DO_AUDIT" = "1" ] && [ -f "$SRC/dblog.tar.gz" ]; then
+    # older files only: the file Postgres writes today is not overwritten
+    echo "Restoring database log ..."
+    gzip -dc "$SRC/dblog.tar.gz" | docker exec -i "$DB_CONTAINER" tar -C /var/log --skip-old-files -xf -
+fi
 
 # database: stop the app so nobody holds connections or writes meanwhile
 if [ "$DO_DB" = "1" ]; then
@@ -119,6 +124,10 @@ if [ "$DO_DB" = "1" ]; then
     APP_STOPPED=1
     echo "Restoring database ..."
     gzip -dc "$SRC/db.sql.gz" | docker exec -i "$DB_CONTAINER" psql -q -U "$PG_USER" -d "$PG_DB" -v ON_ERROR_STOP=1 >/dev/null
+    # the dump has no owners: hand the tables back to the app role (POSTGRES_APP_USER)
+    if docker exec "$DB_CONTAINER" sh -c 'command -v gapps-db-setup.sh' >/dev/null 2>&1; then
+        docker exec "$DB_CONTAINER" gapps-db-setup.sh
+    fi
 fi
 
 # configuration only on request, and never silently over an existing file
