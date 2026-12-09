@@ -14,13 +14,34 @@ def send_async_email(app, msg):
             current_app.logger.error(f"Failed to send email:{e}")
 
 
+def _clean_addresses(addresses):
+    """Trim and lower-case the addresses and drop empty values and duplicates.
+    Some mail relays reject or drop recipients written with upper case letters."""
+    if isinstance(addresses, str):
+        addresses = [addresses]
+    cleaned = []
+    for address in addresses or []:
+        if not isinstance(address, str):
+            continue
+        address = address.strip().lower()
+        if address and address not in cleaned:
+            cleaned.append(address)
+    return cleaned
+
+
 def send_email(subject, recipients, text_body, html_body, async_send=True, cc=None):
+    recipients = _clean_addresses(recipients)
+    cc = [a for a in _clean_addresses(cc) if a not in recipients]
+    if not recipients and not cc:
+        current_app.logger.warning("Email not sent - no recipients")
+        return False
+
     sender = current_app.config["MAIL_DEFAULT_SENDER"]
     if not sender:
         current_app.logger.warning("MAIL_DEFAULT_SENDER not set - using MAIL_USERNAME")
         sender = current_app.config["MAIL_USERNAME"]
 
-    msg = Message(subject, sender=sender, recipients=recipients, cc=cc or [])
+    msg = Message(subject, sender=sender, recipients=recipients, cc=cc)
     msg.body = text_body
     msg.html = html_body
 

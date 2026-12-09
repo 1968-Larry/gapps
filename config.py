@@ -94,6 +94,12 @@ class Config:
         .strip("/")
     ) or None
     MICROSOFT_TENANT_ID = os.environ.get("MICROSOFT_TENANT_ID")
+    # Users who sign in through OIDC (ADFS / Entra ID / Google) have had their
+    # address verified by the identity provider, so they are not asked to confirm
+    # it by email (the account is marked as confirmed at login). false = old behaviour.
+    OIDC_SKIP_EMAIL_CONFIRM = (
+        os.environ.get("OIDC_SKIP_EMAIL_CONFIRM", "true").lower() == "true"
+    )
 
     # Security audit log (JSON Lines on disk, one file per UTC day:
     # audit-YYYY-MM-DD.log next to AUDIT_LOG_PATH). 0 retention = never delete locally.

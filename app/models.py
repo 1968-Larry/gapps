@@ -1278,9 +1278,9 @@ class Tenant(db.Model, QueryMixin, AuthorizerMixin):
         if not self.approved_domains:
             return (True, None)
 
-        name, tld = email.split("@")
+        tld = email.rsplit("@", 1)[-1].strip().lower()
         for domain in self.approved_domains.split(","):
-            if domain == tld:
+            if domain.strip().lower() == tld:
                 return (True, None)
         return (False, "User domain is not within the approved domains of the tenant")
 
@@ -5330,8 +5330,18 @@ class User(db.Model, UserMixin):
             raise ValueError(f"Invalid license: {value}")
         return value
 
+    @staticmethod
+    def normalize_email(address):
+        """Email addresses are stored and compared in lower case (also trimmed).
+        Mixed case addresses (for example from an invite or the OIDC email claim)
+        otherwise end up as separate accounts and in mail headers as typed."""
+        if not isinstance(address, str):
+            return address
+        return address.strip().lower()
+
     @validates("email")
     def _validate_email(self, key, address):
+        address = User.normalize_email(address)
         if address:
             try:
                 email_validator.validate_email(address, check_deliverability=False)
@@ -6511,7 +6521,7 @@ class Assessment(db.Model, QueryMixin):
                 guests = [guests]
             current_guests = self.guests.all()
             for record in current_guests:
-                if record.user.email in guests:
+                if record.user.email.lower() in [User.normalize_email(g) for g in guests]:
                     db.session.delete(record)
         db.session.commit()
         return True
@@ -6537,13 +6547,15 @@ class Assessment(db.Model, QueryMixin):
         return False
 
     def has_guest(self, email):
-        return email in [x.user.email for x in self.guests.all()]
+        email = User.normalize_email(email)
+        return email in [x.user.email.lower() for x in self.guests.all()]
 
     def get_guests(self):
         return [{"id": x.user_id, "email": x.user.email} for x in self.guests.all()]
 
     def add_guest(self, email, send_notification=False):
-        current_guest_emails = [x.user.email for x in self.guests.all()]
+        email = User.normalize_email(email)
+        current_guest_emails = [x.user.email.lower() for x in self.guests.all()]
         if email not in current_guest_emails:
             current_guest_emails.append(email)
         return self.set_guests(

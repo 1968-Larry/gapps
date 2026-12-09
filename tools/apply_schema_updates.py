@@ -99,6 +99,26 @@ with app.app_context():
                 with db.engine.begin() as conn:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {coltype}"))
                 print(f"[INFO] Schema updates: added {table}.{column}")
+        # user email addresses in lower case (db/changes/006_lowercase_user_emails.sql)
+        with db.engine.begin() as conn:
+            changed = conn.execute(text(
+                "UPDATE users u SET email = lower(trim(u.email)) "
+                "WHERE u.email <> lower(trim(u.email)) AND NOT EXISTS ("
+                "SELECT 1 FROM users o WHERE o.id <> u.id "
+                "AND lower(trim(o.email)) = lower(trim(u.email)))"
+            )).rowcount
+            if changed:
+                print(f"[INFO] Schema updates: {changed} user email address(es) set to lower case")
+            duplicates = conn.execute(text(
+                "SELECT lower(trim(email)) FROM users "
+                "GROUP BY lower(trim(email)) HAVING count(*) > 1"
+            )).fetchall()
+            for (address,) in duplicates:
+                print(
+                    f"[WARNING] Schema updates: several accounts for {address} "
+                    "(different case) - merge them by hand"
+                )
+
         print("[INFO] Schema updates: up to date")
     except SystemExit:
         raise

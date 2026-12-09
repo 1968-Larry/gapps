@@ -43,7 +43,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import has_request_context, request
 from flask_login import current_user
-from sqlalchemy import event, inspect, select
+from sqlalchemy import event, func, inspect, select
 from sqlalchemy.orm import Session, object_session
 
 AUDIT_LOGGER_NAME = "security_audit"
@@ -406,7 +406,8 @@ def _to_gui(payload):
             if User is not None and payload.get("email"):
                 user_id = conn.execute(
                     _select([User.__table__.c.id]).where(
-                        User.__table__.c.email == payload["email"]
+                        func.lower(User.__table__.c.email)
+                        == str(payload["email"]).strip().lower()
                     )
                 ).scalar()
             if Tenant is not None and payload.get("tenant"):

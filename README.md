@@ -33,6 +33,8 @@ Gapps is a security compliance platform that makes it easy to track your progres
 - JSON audit log in daily files with retention, bulk collapsing and whitelisted values only
 - Important audit events, including logins and logouts, are shown on the Logs page
 - Idle and absolute session timeouts with a "stay logged in" warning
+- No email confirmation step for users signing in through OIDC (`OIDC_SKIP_EMAIL_CONFIRM`)
+- Email addresses are stored, compared and sent in lower case (existing accounts are converted at start)
 - Database audit log with pgaudit: schema and privilege changes, direct admin work in the database,
   logins and failed logins, in daily JSON files; optional app role without superuser rights
 
@@ -360,6 +362,7 @@ All settings go in `.env` (see `.env.example` for a complete, commented template
 | Setting | Default | Meaning |
 |---|---|---|
 | `ADFS_SERVER` | empty | Host name of an on-prem ADFS (`sts.example.com`). Empty = Microsoft Entra ID. Used with `ENABLE_MICROSOFT_AUTH=true` |
+| `OIDC_SKIP_EMAIL_CONFIRM` | `true` | Users who sign in through OIDC (ADFS / Entra ID / Google) are marked as email-confirmed at login (audit event `email_confirmed`) instead of being sent to the confirm-email page. `false` = old behaviour |
 | `SESSION_IDLE_TIMEOUT_MINUTES` / `SESSION_ABSOLUTE_TIMEOUT_HOURS` | `30` / `4` | Logout after inactivity / this long after login, whatever the activity. A warning is shown 2 / 10 minutes before. Expiry is logged as `session_expired` (reason `idle` or `absolute`). `0` = off |
 | `SESSION_COOKIE_SECURE` | `true` when `HOST_NAME` is https | Send the session cookie over https only |
 | `AUDIT_LOG_ENABLED` / `AUDIT_LOG_PATH` / `AUDIT_LOG_RETENTION_DAYS` | `true` / `/var/log/app/audit.log` / `90` | JSON audit log, one file per day |

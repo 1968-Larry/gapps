@@ -40,7 +40,7 @@ class UserFlow:
 
     def parse_google_info(self):
         self.user_dict = {
-            "email": self.user_info.get("email"),
+            "email": User.normalize_email(self.user_info.get("email")),
             "first": self.user_info.get("given_name"),
             "last": self.user_info.get("family_name"),
         }
@@ -55,7 +55,7 @@ class UserFlow:
 
     def parse_microsoft_info(self):
         self.user_dict = {
-            "email": self.user_info.get("email"),
+            "email": User.normalize_email(self.user_info.get("email")),
             "first": self.user_info.get("given_name") or self.user_info.get("name"),
             "last": self.user_info.get("family_name"),
         }
@@ -70,7 +70,7 @@ class UserFlow:
 
     def parse_local_info(self):
         self.user_dict = {
-            "email": self.user_info.get("email"),
+            "email": User.normalize_email(self.user_info.get("email")),
             "first": self.user_info.get("first_name"),
             "last": self.user_info.get("last_name"),
             "password": self.user_info.get("password"),
@@ -158,6 +158,7 @@ class UserFlow:
                 abort(403, INVALID_LOGIN_MSG)
             user.reset_failed_logins()
 
+        self._confirm_oidc_email(user)
         custom_login(user)
         log_event("login_success", email=user.email, provider=self.provider)
 
@@ -237,11 +238,29 @@ class UserFlow:
                 return redirect(url_for("auth.get_accept", token=token))
             user.set_password(self.user_dict.get("password"), set_pwd_change=True)
             user.set_confirmation()
+        else:
+            self._confirm_oidc_email(user)
 
         db.session.commit()
         custom_login(user)
         log_event("invite_accepted", email=user.email, provider=self.provider)
         return redirect(self.next_page or url_for("main.home"))
+
+    def _confirm_oidc_email(self, user):
+        """The identity provider has verified the address: mark it as confirmed so
+        the user is not sent to the confirm-email page (OIDC_SKIP_EMAIL_CONFIRM)."""
+        if self.provider == "local" or user.email_confirmed_at:
+            return
+        if not current_app.config.get("OIDC_SKIP_EMAIL_CONFIRM", True):
+            return
+        user.set_confirmation()
+        db.session.commit()
+        log_event(
+            "email_confirmed",
+            email=user.email,
+            provider=self.provider,
+            metadata={"reason": "oidc_login"},
+        )
 
     def should_we_create_tenant(self, user):
         if not user.get_tenants():
