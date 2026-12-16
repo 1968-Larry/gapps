@@ -4,7 +4,8 @@ Browser test (Chromium via Playwright), run by CI against the running app.
 1. Editor: opens tools/browser/editor_harness.html (served from the repository
    root) and checks that TinyMCE starts with the gapps settings: licence key,
    plugins, the tinymce-variable plugin, "/" commands, read-only mode.
-2. Pages: logs in and opens the main pages. Fails on JavaScript errors and on
+2. Pages: logs in, opens the main pages and goes through their tabs and
+   dialogs (and an opened control/subcontrol in a project). Fails on JavaScript errors and on
    /static files that do not load. Content-Security-Policy violations
    (CSP_MODE=report-only) are listed but do not fail: they show whether
    CSP_MODE=enforce would break something.
@@ -37,6 +38,54 @@ PAGES = [
     "/tenants/{tid}/risk",
     "/tenants/{tid}/exceptions",
 ]
+
+
+# Runs in the page: goes through the states a user reaches by clicking (tabs,
+# dialogs, an opened control, subcontrol, risk ...) by setting the Alpine data
+# directly. Nothing is saved. Yields the name of each step, so that an error can
+# be traced to it.
+INTERACT_JS = """
+async () => {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  const step = async (name, fn) => {
+    console.info("STEP " + name);
+    try { await fn(); } catch (e) { console.error("step " + name + ": " + e.message); }
+    await wait(150);
+  };
+  const roots = [...document.querySelectorAll("[x-data]")].filter(
+    el => el._x_dataStack && !el.parentElement.closest("main [x-data]"));
+  const toggleDialogs = async (d, when) => {
+    for (const key of Object.keys(d)) {
+      if (!/^show[A-Z]/.test(key) || d[key] !== false) continue;
+      await step(when + "open " + key, () => { d[key] = true; });
+      await step(when + "close " + key, () => { d[key] = false; });
+    }
+  };
+  for (const el of roots) {
+    const d = el._x_dataStack[0];
+    if (!el.isConnected || !Object.keys(d).length) continue;
+    if (typeof d.openControlInDrawer === "function") {
+      for (const tab of [...d.tabs]) await step("tab " + tab, () => d.switchTab({tab}));
+      const control = d.controls.find(c => c.subcontrols.length) || d.controls[0];
+      await step("open control", () => d.openControlInDrawer(control));
+      for (const t of ["details", "subcontrols", "feedback", "comments"])
+        await step("control tab " + t, () => d.changeControlTabInDrawer(t));
+      const sub = control.subcontrols[0];
+      await step("open subcontrol", () => d.openSubControlInDrawer(sub));
+      for (const t of ["details", "evidence", "risks", "exceptions", "comments"])
+        await step("subcontrol tab " + t, () => d.changeSubControlTabInDrawer(t));
+      await toggleDialogs(d, "subcontrol open, ");
+      await step("close subcontrol", () => d.closeSubControlInDrawer());
+      await step("close control", () => d.closeControlDrawer());
+      await step("open next control", () => d.openControlInDrawer(d.controls[1]));
+      await step("close next control", () => d.closeControlDrawer());
+      await step("refresh", () => d.switchTab({tab: "controls", useCache: false}));
+      await wait(2500);
+    }
+    await toggleDialogs(d, "");
+  }
+}
+"""
 
 
 def check_editor(browser, repo_url):
@@ -79,15 +128,21 @@ def check_pages(browser, base, tid, pid, email, password):
     page = context.new_page()
     problems, csp = [], set()
     alpine = set()  # (page, expression, error) from Alpine's console warnings
-    current = {"url": ""}
+    warnings = set()  # (page, step, text) other console warnings
+    current = {"url": "", "step": "load"}
 
     def on_console(msg):
         text = msg.text
+        if text.startswith("STEP "):
+            current["step"] = text[5:]
+            return
         if "Alpine Expression Error" in text:
             m = re.search(r'Alpine Expression Error: (.*?)\s+Expression: "(.*?)"\n', text, re.S)
             if m:
-                alpine.add((current["url"], m.group(2)[:200], m.group(1)[:150]))
+                alpine.add((current["url"], current["step"], m.group(2)[:200], m.group(1)[:150]))
             return
+        if msg.type == "warning" and "Content" not in text:
+            warnings.add((current["url"], current["step"], text[:300]))
         if "Content Security Policy" in text or "Content-Security-Policy" in text:
             csp.add(f"{current['url']}: {text[:300]}")
         elif msg.type == "error" and "Failed to load resource" not in text:
@@ -123,6 +178,7 @@ def check_pages(browser, base, tid, pid, email, password):
     for path in PAGES:
         url = base + path.format(tid=tid, pid=pid)
         current["url"] = path
+        current["step"] = "load"
         resp = page.goto(url)
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(500)  # let Alpine/x-init fetches finish
@@ -130,6 +186,8 @@ def check_pages(browser, base, tid, pid, email, password):
         print(f"  {status}  {path}")
         if resp and resp.status >= 500:
             problems.append(f"{path}: HTTP {resp.status}")
+        page.evaluate(INTERACT_JS)
+        page.wait_for_timeout(300)
     context.close()
     if stacks:
         print("\nWhere the page errors come from (first frames):")
@@ -137,8 +195,12 @@ def check_pages(browser, base, tid, pid, email, password):
             print(f"  {msg}\n      " + "\n      ".join(f.strip() for f in frames))
     if alpine:
         print(f"\nAlpine expression errors ({len(alpine)}):")
-        for page_, expr, err in sorted(alpine):
-            print(f"  {page_}  [{err}]  {expr}")
+        for page_, step, expr, err in sorted(alpine):
+            print(f"  {page_}  <{step}>  [{err}]  {expr}")
+    if warnings:
+        print(f"\nConsole warnings ({len(warnings)}):")
+        for page_, step, text in sorted(warnings):
+            print(f"  {page_}  <{step}>  {text}")
     return problems, csp
 
 
