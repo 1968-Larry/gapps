@@ -51,8 +51,8 @@
 								  aria-valuemax="100">
 								  <div
 									class="rounded-full overflow-hidden"
-									:class="idToProgressBarMapping[selectedControl?.id].color"
-									:style="`height: ${n <= idToProgressBarMapping[selectedControl?.id].filledBars ? '100%' : '0%'}`">
+									:class="idToProgressBarMapping[selectedControl?.id]?.color"
+									:style="`height: ${n <= idToProgressBarMapping[selectedControl?.id]?.filledBars ? '100%' : '0%'}`">
 								  </div>
 								  <span class="text-xs absolute bottom-0 left-0 right-0 text-center"></span>
 								</div>
@@ -196,8 +196,8 @@
 								  aria-valuemax="100">
 								  <div
 									class="rounded-full overflow-hidden"
-									:class="idToProgressBarMapping[selectedSubControl?.id+'_progress'].color"
-									:style="`height: ${n <= idToProgressBarMapping[selectedSubControl?.id+'_progress'].filledBars ? '100%' : '0%'}`">
+									:class="idToProgressBarMapping[selectedSubControl?.id+'_progress']?.color"
+									:style="`height: ${n <= idToProgressBarMapping[selectedSubControl?.id+'_progress']?.filledBars ? '100%' : '0%'}`">
 								  </div>
 								  <span class="text-xs absolute bottom-0 left-0 right-0 text-center"></span>
 								</div>
@@ -475,13 +475,13 @@
 												<div
 												  class="flex flex-col flex-nowrap justify-end w-0.5 h-3 bg-neutral-content opacity-90 rounded-full overflow-hidden relative"
 												  role="progressbar"
-												  :aria-valuenow="n <= idToProgressBarMapping[subcontrol.id].filledBars ? 100 : 0"
+												  :aria-valuenow="n <= idToProgressBarMapping[subcontrol.id]?.filledBars ? 100 : 0"
 												  aria-valuemin="0"
 												  aria-valuemax="100">
 												  <div
 													class="rounded-full overflow-hidden"
 													:class="idToProgressBarMapping[subcontrol.id].color"
-													:style="`height: ${n <= idToProgressBarMapping[subcontrol.id].filledBars ? '100%' : '0%'}`">
+													:style="`height: ${n <= idToProgressBarMapping[subcontrol.id]?.filledBars ? '100%' : '0%'}`">
 												  </div>
 												  <span class="text-xs absolute bottom-0 left-0 right-0 text-center"></span>
 												</div>
@@ -784,7 +784,7 @@
 												<td>
 													<div x-show="item.file_name" class="flex flex-row gap-x-2">
 														<i class="ti ti-download my-auto"></i>
-														<a :href="'/api/v1/evidence/'+item.id+'/file'" :download="item.file['name']" class="btn btn-xs bg-base-100" x-text="item.file_name"></a>
+														<a :href="'/api/v1/evidence/'+item.id+'/file'" :download="item.file_name" class="btn btn-xs bg-base-100" x-text="item.file_name"></a>
 													</div>
 													<div x-show="!item.file_name">
 														No files
@@ -2047,13 +2047,13 @@ Last reviewed: <span x-text="selectedReport.last_reviewed || 'never'"></span>
 												<div
 												  class="flex flex-col flex-nowrap justify-end w-0.5 h-3 bg-neutral-content opacity-90 rounded-full overflow-hidden relative"
 												  role="progressbar"
-												  :aria-valuenow="n <= idToProgressBarMapping[item.id].filledBars ? 100 : 0"
+												  :aria-valuenow="n <= idToProgressBarMapping[item.id]?.filledBars ? 100 : 0"
 												  aria-valuemin="0"
 												  aria-valuemax="100">
 												  <div
 													class="rounded-full overflow-hidden"
 													:class="idToProgressBarMapping[item.id].color"
-													:style="`height: ${n <= idToProgressBarMapping[item.id].filledBars ? '100%' : '0%'}`">
+													:style="`height: ${n <= idToProgressBarMapping[item.id]?.filledBars ? '100%' : '0%'}`">
 												  </div>
 												  <span class="text-xs absolute bottom-0 left-0 right-0 text-center"></span>
 												</div>
@@ -6880,6 +6880,8 @@ function project(){
 		  gridOptions = {
 			pagination: true,
 			paginationPageSize: 25,
+			paginationPageSizeSelector: [25, 50, 100],
+			suppressPropertyNamesCheck: true, // column defs carry our own \"modal\" settings
 			domLayout: "autoHeight",
 			suppressMenuHide: true,
 			suppressHorizontalScroll: true,

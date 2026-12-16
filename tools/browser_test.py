@@ -62,10 +62,11 @@ async () => {
     }
   };
   for (const el of roots) {
-    const d = el._x_dataStack[0];
-    if (!el.isConnected || !Object.keys(d).length) continue;
+    if (!el.isConnected || !Object.keys(el._x_dataStack[0]).length) continue;
+    const d = Alpine.$data(el);
     if (typeof d.openControlInDrawer === "function") {
-      for (const tab of [...d.tabs]) await step("tab " + tab, () => d.switchTab({tab}));
+      // "integrations" needs the separate integrations service, not part of this test
+      for (const tab of d.tabs.filter(t => t !== "integrations")) await step("tab " + tab, () => d.switchTab({tab}));
       const control = d.controls.find(c => c.subcontrols.length) || d.controls[0];
       await step("open control", () => d.openControlInDrawer(control));
       for (const t of ["details", "subcontrols", "feedback", "comments"])
