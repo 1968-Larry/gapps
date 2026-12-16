@@ -4786,6 +4786,7 @@ function project(){
 		subcontrolTab: "overview",
 		projectData: {},
 		projectId: "{{project.id}}",
+		controlsCache: null,
 		excTenantId: "{{project.tenant_id}}",
 		isAuditor: false,
 		showPolicyModal: false,
@@ -6744,15 +6745,14 @@ function project(){
 		  );
 
 		},
-		keyExistsInLocalStorage: function(key, parse=false) {
-		  let value = localStorage.getItem(key);
-		  if (value) {
-			if (parse) {
-			  return JSON.parse(value)
-			}
-			return value
-		  }
-		  return false
+		// The controls are cached in memory for this page only. They are too large for
+		// localStorage (about 5 MB per site, shared by all projects) and should not
+		// stay in the browser after logout. Kept as JSON so every read is a fresh copy.
+		storeControls: function(controls) {
+		  this.controlsCache = JSON.stringify(controls)
+		},
+		getCachedControls: function() {
+		  return this.controlsCache ? JSON.parse(this.controlsCache) : false
 		},
 		createControlMessage: function() {
 			if (this.controlCurrentMessage) {
@@ -6960,8 +6960,8 @@ function project(){
 		  );
 		},
 		patchControl: function(patchedControl) {
-			// Retrieve cached controls from localStorage
-			let cacheControls = this.keyExistsInLocalStorage(`${this.projectId}_controls`, parse=true);
+			// Retrieve the cached controls
+			let cacheControls = this.getCachedControls();
 
 			if (cacheControls === false) {
 				console.log("Unable to find controls in cache. Try refreshing");
@@ -6973,15 +6973,15 @@ function project(){
 				control.id === patchedControl.id ? { ...control, ...patchedControl } : control
 			);
 
-			// Save the updated controls list to localStorage
-			localStorage.setItem(`${this.projectId}_controls`, JSON.stringify(patchedControls));
+			// Save the updated controls list to the cache
+			this.storeControls(patchedControls);
 
 			// Update the control data in your application state
 			this.setControlData({"controls": patchedControls});
 		},
 		patchSubControl: function(patchedSubcontrol) {
 			// patch the existing controls by passing a subcontrol object
-			let cacheControls = this.keyExistsInLocalStorage(`${this.projectId}_controls`, parse=true);
+			let cacheControls = this.getCachedControls();
 			if (cacheControls !== false) {
 				console.log("Updating controls in cache")
 				patchedControls = cacheControls.map(control => {
@@ -6996,7 +6996,7 @@ function project(){
 				  }
 				  return control;
 				});
-				localStorage.setItem(`${this.projectId}_controls`, JSON.stringify(patchedControls));
+				this.storeControls(patchedControls);
 				this.setControlData({"controls": patchedControls})
 				return
 			}
@@ -7005,7 +7005,7 @@ function project(){
 		  this.loadingControls = true;
 		  console.log("Trying to load controls")
 		  if (useCache) {
-			let cacheValue = this.keyExistsInLocalStorage(`${this.projectId}_controls`, parse=true);
+			let cacheValue = this.getCachedControls();
 
 			if (cacheValue !== false) {
 				console.log("Loading controls from cache")
@@ -7018,7 +7018,7 @@ function project(){
 		  request("GET",
 			"/api/v1/projects/" + this.projectId + "/controls?stats=yes",
 			data => {
-			  localStorage.setItem(`${this.projectId}_controls`, JSON.stringify(data));
+			  this.storeControls(data);
 			  this.setControlData({"controls": data, "readURL":true});
 			  this.disableRefreshBtn = false
 			  this.loadingControls = false;

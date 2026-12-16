@@ -944,27 +944,7 @@
                 }
               )
             },
-            keyExistsInLocalStorage: function(key, parse=false) {
-              let value = localStorage.getItem(key);
-              if (value) {
-                if (parse) {
-                  return JSON.parse(value)
-                }
-                return value
-              }
-              return false
-            },
-            getControls: function(useCache=true) {
-              console.log("Trying to load controls")
-              if (useCache) {
-                let cacheValue = this.keyExistsInLocalStorage(`${this.projectId}_controls`, parse=true);
-
-                if (cacheValue !== false) {
-                    console.log("Loading controls from cache")
-                    this.controls = cacheValue
-                    return
-                }
-              }
+            getControls: function() {
               console.log("Loading controls from server")
               request("GET",
                 "/api/v1/projects/" + this.projectId + "/controls",
