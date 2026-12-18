@@ -17,6 +17,7 @@ from app.email import send_email
 from app.utils.reports import Report
 from app.utils.authorizer import Authorizer
 from app.utils.audit import log_event
+from app.utils.sorting import ref_sort_key
 
 @api.route("/tenants/<string:id>/frameworks", methods=["GET"])
 @login_required
@@ -519,6 +520,7 @@ def get_controls_for_project(pid):
                 data.append(record)
         else:
             data.append(record)
+    data.sort(key=lambda c: ref_sort_key(c.get("ref_code"), c.get("name")))
     return jsonify(data)
 
 

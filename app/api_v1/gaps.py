@@ -18,6 +18,7 @@ from app.models import (
     User,
 )
 from app.utils.authorizer import Authorizer
+from app.utils.sorting import ref_sort_key
 from app.utils.decorators import login_required
 
 GAP_STATUSES = [
@@ -53,10 +54,7 @@ def _matches(status_filter, implementation, has_evidence):
 
 
 def _ref_sort_key(ref):
-    """natural order so that A.5.2 comes before A.5.10"""
-    import re
-
-    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", ref or "")]
+    return ref_sort_key(ref)
 
 
 @api.route("/tenants/<string:id>/gaps", methods=["GET"])

@@ -6,6 +6,7 @@ from app.utils.authorizer import Authorizer
 from sqlalchemy import func
 import arrow
 from datetime import datetime
+from app.utils.sorting import ref_sort_key
 
 
 class ControlMixin(object):
@@ -68,9 +69,10 @@ class ControlMixin(object):
 
     def generate_stats(self, subcontrols=None):
         if not subcontrols:
-            subcontrols = self.subcontrols.order_by(
-                current_app.models["ProjectSubControl"].date_added.desc()
-            ).all()
+            subcontrols = sorted(
+                self.subcontrols.all(),
+                key=lambda s: ref_sort_key(s.subcontrol.ref_code, s.subcontrol.name),
+            )
         feedback = self.get_feedback()
         data = {
             "description": self.control.description,

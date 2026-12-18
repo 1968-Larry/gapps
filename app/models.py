@@ -18,6 +18,7 @@ from sqlalchemy.event import listens_for
 from app import db, login
 from uuid import uuid4
 from app.utils import misc
+from app.utils.sorting import ref_sort_key
 import arrow
 import json
 import os
@@ -2107,7 +2108,9 @@ class Control(db.Model):
         if with_subcontrols:
             data["subcontrols"] = []
             data["framework"] = self.framework.name
-            subcontrols = self.subcontrols.all()
+            subcontrols = sorted(
+                self.subcontrols.all(), key=lambda s: ref_sort_key(s.ref_code, s.name)
+            )
             data["subcontrol_count"] = len(subcontrols)
             for sub in subcontrols:
                 data["subcontrols"].append(sub.as_dict())
