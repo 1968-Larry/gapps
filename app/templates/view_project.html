@@ -287,10 +287,10 @@
 										 :class="expanded ? 'h-40' : 'h-12'"
 										 class="overflow-y-auto">
 
-										<span class="text-xs" x-text="expanded ? (selectedControl?.description || selectedSubControl?.name || '') : (selectedControl?.description || selectedSubControl?.name || '').slice(0, 90) + '...'"></span>
+										<span class="text-xs" x-text="expanded ? (selectedSubControl?.description || selectedSubControl?.name || '') : (selectedSubControl?.description || selectedSubControl?.name || '').slice(0, 90) + '...'"></span>
 
 										<button
-											x-show="(selectedControl?.description || selectedSubControl?.name || '').length > 100"
+											x-show="(selectedSubControl?.description || selectedSubControl?.name || '').length > 90"
 											@click="expanded = !expanded"
 											class="text-warning underline ml-2 text-xs">
 											<span x-text="expanded ? 'See less' : 'See more'"></span>
